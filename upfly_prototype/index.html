@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Upfly — Plataforma de Juegos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Layout & scroll */
+    body { margin:0; font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background:#0F0F1A; color:#fff; }
+    body::-webkit-scrollbar { display:none; }
+    #feed { scroll-snap-type: y mandatory; overflow-y: scroll; height:100vh; padding-top:64px; padding-bottom:84px; }
+    .game-container { height:100vh; scroll-snap-align:start; position:relative; }
+    .no-scrollbar::-webkit-scrollbar{display:none;}
+    /* ribbon visible/hidden */
+    .ribbon-hidden { transform: translateY(100%); opacity:0; }
+    .ribbon-visible { transform: translateY(0); opacity:1; }
+    .ribbon-transition { transition: all .35s ease; }
+    header.fixed-top { position:fixed; top:0; left:0; right:0; z-index:50; background:#1A1A1A; }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header class="fixed-top w-full p-4 flex items-center justify-between">
+    <h1 class="text-2xl font-semibold">Upfly</h1>
+    <svg xmlns="http://www.w3.org/2000/svg" fill="white" viewBox="0 0 24 24" width="32" height="32">
+      <path d="M12 12c2.7 0 5-2.3 5-5s-2.3-5-5-5-5 2.3-5 5 2.3 5 5 5zm0 2c-3.3 0-10 1.7-10 5v3h20v-3c0-3.3-6.7-5-10-5z"/>
+    </svg>
+  </header>
+
+  <!-- FEED -->
+  <main id="feed" class="pt-4">
+    <!-- games will be injected here -->
+  </main>
+
+  <!-- BOTTOM RIBBON (fixed) -->
+  <footer id="bottomRibbon" class="fixed bottom-0 left-0 w-full bg-[#1A1A1A]/90 backdrop-blur-lg p-3 flex items-center justify-between ribbon-visible ribbon-transition z-50">
+    <div class="flex gap-4 items-center px-4">
+      <button id="btn-up" title="Up">👍</button>
+      <button id="btn-comment" title="Comentar">💬</button>
+      <button id="btn-superup" title="Super Up">🔥</button>
+      <button id="btn-save" title="Guardar">💾</button>
+      <button id="btn-podium" title="Podio">🏅</button>
+    </div>
+    <div class="pr-4">
+  <button id="open-game" class="px-3 py-2 bg-[#FF2E88] rounded-md font-semibold">
+    Jugar
+  </button>
+</div>
+  </footer>
+
+<script type="module" src="./js/upfly.js"></script>
+
+<!-- OVERLAY DEL JUEGO -->
+<div id="gameOverlay" class="fixed inset-0 bg-black/90 hidden z-50 flex items-center justify-center">
+  <button id="closeGame" class="absolute top-4 right-4 text-white text-3xl">✖</button>
+  <iframe id="gameFrame" class="w-full h-full border-none"></iframe>
+</div>
+
+<script>
+function openGame(url) {
+  const overlay = document.getElementById("gameOverlay");
+  const frame = document.getElementById("gameFrame");
+
+  frame.src = url;
+  overlay.classList.remove("hidden");
+
+  // Bloquear scroll del feed
+  document.body.style.overflow = 'hidden';
+}
+
+// Cerrar juego
+document.getElementById("closeGame").addEventListener("click", function () {
+  const overlay = document.getElementById("gameOverlay");
+  const frame = document.getElementById("gameFrame");
+
+  frame.src = ""; // Detiene el juego
+  overlay.classList.add("hidden");
+
+  // Restaurar scroll del feed
+  document.body.style.overflow = '';
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Space Shooter — Single File</title>
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Small custom styles */
+    html,body{height:100%}
+    body{background:linear-gradient(180deg,#020617 0%, #071229 60%);}
+    #gameCanvas{background:transparent; touch-action:none}
+    .hud-glass{background:rgba(255,255,255,0.03);backdrop-filter:blur(4px);}
+    /* make canvas crisp on high-DPI */
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 text-white font-sans">
+  <div class="w-full max-w-3xl">
+    <header class="flex items-center justify-between mb-4">
+      <div>
+        <h1 class="text-2xl font-bold">Space Shooter</h1>
+        <p class="text-sm text-slate-300">Movimiento: ← → o tocar. Disparar: Barra espaciadora o tocar botón. Hecho en un solo archivo con Tailwind, JS y SVG.</p>
+      </div>
+      <div class="text-right">
+        <div class="hud-glass p-2 rounded-lg shadow-sm">
+          <div class="text-xs text-slate-300">Puntuación</div>
+          <div id="score" class="text-lg font-mono">0</div>
+        </div>
+      </div>
+    </header>
+
+    <main class="relative bg-gradient-to-b from-transparent to-black/20 rounded-xl overflow-hidden" style="height:640px;">
+      <!-- Game canvas -->
+      <canvas id="gameCanvas" class="w-full h-full block"></canvas>
+
+      <!-- Controls overlay -->
+      <div class="absolute left-3 bottom-3 flex gap-3 items-center">
+        <button id="leftBtn" class="p-3 rounded-full hud-glass active:scale-95 touch-none">
+          <!-- Left arrow SVG (W3-style simple) -->
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M15 18L9 12l6-6" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="shootBtn" class="p-3 rounded-full bg-rose-500/80 hover:bg-rose-500 active:scale-95">
+          <!-- Shoot (target) -->
+          <svg width="22" height="22" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="12" r="3" stroke="white" stroke-width="1.5" fill="none"/>
+            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button id="rightBtn" class="p-3 rounded-full hud-glass active:scale-95">
+          <!-- Right arrow -->
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M9 6l6 6-6 6" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Top overlays -->
+      <div class="absolute right-3 top-3 flex gap-2">
+        <button id="pauseBtn" class="px-3 py-1 rounded-md hud-glass">Pausa</button>
+        <button id="restartBtn" class="px-3 py-1 rounded-md bg-sky-600/90">Reiniciar</button>
+      </div>
+
+      <!-- Center message -->
+      <div id="centerMsg" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div id="msgBox" class="pointer-events-auto bg-black/60 p-6 rounded-xl text-center">
+          <h2 id="msgTitle" class="text-2xl font-bold mb-2">Toca para empezar</h2>
+          <p class="text-sm text-slate-300">Mueve con las flechas o toca los botones. Dispara con espacio o botón rojo.</p>
+        </div>
+      </div>
+    </main>
+
+    <footer class="mt-4 text-xs text-slate-400">Incluye iconos SVG simples (estilo W3). Código en un único archivo.</footer>
+  </div>
+
+  <script>
+    // --- Setup canvas and HiDPI scaling ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    function resizeCanvas(){
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(rect.width * dpr);
+      canvas.height = Math.floor(rect.height * dpr);
+      canvas.style.width = rect.width + 'px';
+      canvas.style.height = rect.height + 'px';
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // --- Game state ---
+    let running = false;
+    let paused = false;
+    let score = 0;
+    let lives = 3;
+
+    // Player
+    const player = {
+      x: 0, y: 0, w: 44, h: 44, speed: 280, cooldown: 0
+    };
+
+    // Entities
+    const bullets = [];
+    const enemies = [];
+
+    // Timers
+    let lastTime = 0;
+    let enemyTimer = 0;
+    let enemyInterval = 900; // ms
+
+    // UI refs
+    const scoreEl = document.getElementById('score');
+    const centerMsg = document.getElementById('centerMsg');
+    const msgTitle = document.getElementById('msgTitle');
+
+    // Input
+    const input = {left:false,right:false,shoot:false};
+    window.addEventListener('keydown', (e)=>{
+      if(e.code==='ArrowLeft') input.left=true;
+      if(e.code==='ArrowRight') input.right=true;
+      if(e.code==='Space') input.shoot=true;
+      if(e.code==='KeyP') togglePause();
+    });
+    window.addEventListener('keyup', (e)=>{
+      if(e.code==='ArrowLeft') input.left=false;
+      if(e.code==='ArrowRight') input.right=false;
+      if(e.code==='Space') input.shoot=false;
+    });
+
+    // Touch UI buttons
+    document.getElementById('leftBtn').addEventListener('pointerdown', ()=>input.left=true);
+    document.getElementById('leftBtn').addEventListener('pointerup', ()=>input.left=false);
+    document.getElementById('rightBtn').addEventListener('pointerdown', ()=>input.right=true);
+    document.getElementById('rightBtn').addEventListener('pointerup', ()=>input.right=false);
+    document.getElementById('shootBtn').addEventListener('pointerdown', ()=>{ input.shoot=true; setTimeout(()=>input.shoot=false,150); });
+
+    // Pause & Restart
+    document.getElementById('pauseBtn').addEventListener('click', togglePause);
+    document.getElementById('restartBtn').addEventListener('click', ()=>{resetGame(); startGame();});
+
+    function togglePause(){
+      if(!running) return;
+      paused = !paused;
+      document.getElementById('pauseBtn').textContent = paused? 'Reanudar':'Pausa';
+      centerMsg.style.display = paused? 'flex':'none';
+      msgTitle.textContent = paused? 'Pausado' : '';
+    }
+
+    // --- Utilities ---
+    function rand(min,max){ return Math.random()*(max-min)+min }
+    function rectsIntersect(a,b){ return !(b.x>a.x+a.w || b.x+b.w<a.x || b.y>a.y+a.h || b.y+b.h<a.y); }
+
+    // --- SVG Icons (data URLs) ---
+    const shipSVG = encodeURIComponent(`
+      <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>
+        <polygon points='32,4 44,36 32,28 20,36' fill='#7ee3f6' stroke='#ffffff' stroke-width='1' stroke-linejoin='round'/>
+        <rect x='28' y='28' width='8' height='16' rx='2' fill='#0f172a'/>
+      </svg>
+    `);
+    const enemySVG = encodeURIComponent(`
+      <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>
+        <circle cx='32' cy='24' r='14' fill='#ffb86b' stroke='#fff' stroke-width='1'/>
+        <rect x='10' y='34' width='44' height='8' rx='3' fill='#d9534f'/>
+      </svg>
+    `);
+
+    const shipImg = new Image(); shipImg.src = 'data:image/svg+xml;utf8,'+shipSVG;
+    const enemyImg = new Image(); enemyImg.src = 'data:image/svg+xml;utf8,'+enemySVG;
+
+    // --- Game logic ---
+    function spawnEnemy(){
+      const w = rand(28,56);
+      enemies.push({
+        x: rand(8, canvas.clientWidth - w - 8),
+        y: -60,
+        w: w,
+        h: w*0.6,
+        speed: rand(50, 140) + score*0.6
+      });
+    }
+
+    function startGame(){
+      running = true;
+      paused = false;
+      centerMsg.style.display = 'none';
+      score = 0; lives = 3;
+      bullets.length = 0; enemies.length = 0;
+      player.cooldown = 0;
+      lastTime = performance.now();
+      enemyTimer = 0; enemyInterval = 900;
+      positionPlayer();
+      requestAnimationFrame(loop);
+    }
+
+    function resetGame(){
+      running = false;
+      paused = false;
+      centerMsg.style.display = 'flex';
+      msgTitle.textContent = 'Toca para empezar';
+    }
+
+    // Position player at bottom center
+    function positionPlayer(){
+      const rect = canvas.getBoundingClientRect();
+      player.x = rect.width/2 - player.w/2;
+      player.y = rect.height - player.h - 16;
+    }
+
+    // Start when user taps the center message
+    centerMsg.addEventListener('pointerdown', ()=>{ if(!running) startGame(); });
+
+    // Main loop
+    function loop(t){
+      if(!running) return;
+      const dt = Math.min(40, t - lastTime);
+      lastTime = t;
+      if(!paused) update(dt/1000);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    function update(dt){
+      // Ensure canvas size updated
+      resizeCanvas();
+      // Player move
+      if(input.left) player.x -= player.speed * dt;
+      if(input.right) player.x += player.speed * dt;
+      // Clamp
+      player.x = Math.max(8, Math.min(canvas.clientWidth - player.w - 8, player.x));
+
+      // Shooting
+      player.cooldown -= dt*1000;
+      if(input.shoot && player.cooldown <= 0){
+        bullets.push({x: player.x + player.w/2 - 4, y: player.y - 10, w:8, h:14, speed: 520});
+        player.cooldown = 220; // ms
+      }
+
+      // Bullets
+      for(let i=bullets.length-1;i>=0;i--){
+        const b = bullets[i]; b.y -= b.speed * dt;
+        if(b.y + b.h < -10) bullets.splice(i,1);
+      }
+
+      // Enemies spawn
+      enemyTimer += dt*1000;
+      if(enemyTimer > enemyInterval){ spawnEnemy(); enemyTimer = 0; enemyInterval = Math.max(420, 900 - score*8); }
+
+      // Enemies update
+      for(let i=enemies.length-1;i>=0;i--){
+        const e = enemies[i]; e.y += e.speed * dt;
+        // offscreen
+        if(e.y > canvas.clientHeight + 40){ enemies.splice(i,1); lives--; if(lives<=0) gameOver(); }
+      }
+
+      // Collisions bullets vs enemies
+      for(let i=enemies.length-1;i>=0;i--){
+        const e = enemies[i];
+        for(let j=bullets.length-1;j>=0;j--){
+          if(rectsIntersect(e, bullets[j])){
+            // destroy both
+            enemies.splice(i,1);
+            bullets.splice(j,1);
+            score += 10;
+            scoreEl.textContent = score;
+            break;
+          }
+        }
+      }
+
+      // Enemy vs player
+      for(let i=enemies.length-1;i>=0;i--){
+        if(rectsIntersect(enemies[i], player)){
+          enemies.splice(i,1);
+          lives--; if(lives<=0) gameOver();
+        }
+      }
+    }
+
+    function gameOver(){
+      running = false;
+      centerMsg.style.display = 'flex';
+      msgTitle.textContent = 'Game Over — Puntuación: ' + score;
+    }
+
+    // --- Rendering ---
+    function render(){
+      // clear
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const W = canvas.clientWidth; const H = canvas.clientHeight;
+
+      // starfield background (simple)
+      drawStars();
+
+      // player (draw SVG image centered)
+      ctx.save();
+      ctx.translate(player.x + player.w/2, player.y + player.h/2);
+      ctx.drawImage(shipImg, -player.w/2, -player.h/2, player.w, player.h);
+      ctx.restore();
+
+      // bullets
+      ctx.fillStyle = '#9be6ff';
+      bullets.forEach(b=>{
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        // glow
+        ctx.globalAlpha = 0.25; ctx.fillRect(b.x-2, b.y-2, b.w+4, b.h+4); ctx.globalAlpha = 1;
+      });
+
+      // enemies
+      enemies.forEach(e=>{
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.drawImage(enemyImg, 0, 0, e.w, e.h);
+        ctx.restore();
+      });
+
+      // HUD lives
+      ctx.font = '14px monospace'; ctx.fillStyle = '#fff';
+      ctx.fillText('Vidas: ' + lives, 10, 18);
+    }
+
+    // simple procedural stars cache
+    let starSeed = [];
+    function generateStars(){
+      starSeed = [];
+      const count = 120;
+      const W = canvas.clientWidth, H = canvas.clientHeight;
+      for(let i=0;i<count;i++) starSeed.push({x: Math.random()*W, y: Math.random()*H, r: Math.random()*1.6+0.3, s: Math.random()*0.5+0.2});
+    }
+    function drawStars(){
+      if(!starSeed.length) generateStars();
+      const W = canvas.clientWidth, H = canvas.clientHeight;
+      ctx.save();
+      ctx.fillStyle = '#ffffff';
+      for(const s of starSeed){
+        // twinkle
+        const alpha = 0.4 + Math.sin(performance.now()/700*s.s)*0.6;
+        ctx.globalAlpha = alpha*0.9;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+      }
+      ctx.globalAlpha = 1; ctx.restore();
+    }
+
+    // reposition player and regenerate stars on resize
+    new ResizeObserver(()=>{ positionPlayer(); generateStars(); }).observe(canvas);
+
+    // Start with center message visible
+    resetGame();
+
+    // Accessibility: focus to capture keyboard
+    window.addEventListener('click', ()=>{ window.focus(); });
+
+  </script>
+</body>
+</html>
